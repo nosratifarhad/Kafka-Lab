@@ -22,6 +22,39 @@ document.addEventListener('pointerdown',e=>{let d=e.target.closest('.dial');if(!
 document.addEventListener('keydown',e=>{let d=e.target.closest?.('.dial');if(d&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();nudge(d.dataset.input,['ArrowRight','ArrowUp'].includes(e.key)?1:-1)}});
 document.addEventListener('input',e=>{if(e.target.type==='range'){refreshDials();if(e.target.id.startsWith('int-')){let k=e.target.id.slice(4);internal[k]=+e.target.value;if(k==='controllers'){internal.controllerLive=Math.min(internal.controllerLive,internal.controllers);let el=$('int-controllerLive');if(el){el.max=internal.controllers;el.value=internal.controllerLive}}if(k==='controllerLive')internal.controllerLive=Math.min(internal.controllers,internal.controllerLive);renderInternal();refreshDials()}}});
 function quorum(){return internal.controllerLive>=Math.floor(internal.controllers/2)+1}
+
+function stopControllers() {
+  internal.controllerLive = 0;
+  note('Controller quorum lost', 'Controller', 'error');
+  chooseInternal('kraft');
+}
+
+function restoreControllerQuorum() {
+  internal.controllerLive = internal.controllers;
+  note('Controller quorum restored', 'Controller');
+  P.forEach(elect);
+  chooseInternal('kraft');
+  render();
+}
+
+function flushBrokerCache() {
+  diskCount += cacheCount;
+  cacheCount = 0;
+  inc('flushes', 1);
+  note('Manual disk flush', 'Broker', 'info');
+  renderInternal();
+}
+
+function startBrokerBackpressure() {
+  $('producers').value = 1;
+  $('rate').value = 50;
+  internal.batchSize = 25;
+  internal.buffer = Math.max(internal.buffer, 50);
+  internal.ioThreads = 1;
+  internal.ioCapacity = 10;
+  chooseInternal('broker');
+}
+
 elect=function(p){if(p.leader!==null&&!B[p.leader]?.online&&!quorum()){p.leader=null;return}if(p.leader===null&&!quorum())return;let before=p.leader;actualElect(p);if(before!==p.leader&&p.leader!==null)metadataEpoch++};
 function queueRecords(n){n=Math.max(0,Math.floor(n)||0);let room=Math.max(0,internal.buffer-producerQueue);let accepted=Math.min(room,n);if(!producerQueue)queuedSince=t;producerQueue+=accepted;inc('serialized',accepted);inc('bufferRejected',n-accepted);if(n>accepted)note('Buffer full: '+(n-accepted)+' records blocked', 'Producer', 'warn');}
 produce=function(n){if(inStep)return;queueRecords(n);if(!running)note('Batch queued; press Step or Run', 'Producer');};
@@ -68,5 +101,5 @@ delivery:[['Producer ID',idempotence?'ENABLED':'DISABLED','Lost-response retry i
 }[labMode]}
 function renderInternal(){if(!$('pipeline'))return;let data=stages();stageIndex=Math.min(stageIndex,data.length-1);$('pipeline').className='pipeline '+(running?'':'paused');$('pipeline').innerHTML=data.map((a,i)=>(i?'<div class="pipewire"></div>':'')+'<button class="stage '+(i===stageIndex?'active':'')+'" onclick="chooseStage('+i+')">'+a[0]+'<strong>'+a[1]+'</strong><small>Inspect</small></button>').join('');let a=data[stageIndex];$('stageInfo').innerHTML='<small>STAGE INSPECTOR</small><h3 style="margin-top:8px">'+a[0]+'</h3><div class="stat"><strong>'+a[1]+'</strong></div><p style="margin-top:12px">'+a[2]+'</p><small>Recent events</small><div class="log">'+trace.map(x=>'<div>'+x.replace(/[<>&]/g,'')+'</div>').join('')+'</div>';if(labMode==='producer')$('stageInfo').innerHTML+='<p>Compressed bytes: '+m('wireBytes').toLocaleString()+' · Retries: '+m('retried')+' · Buffer blocked: '+m('bufferRejected')+'</p>'}
 function chooseStage(i){stageIndex=i;renderInternal()}
-function chooseInternal(mode){labMode=mode;stageIndex=0;$('internav').innerHTML=navs.map(([id,name])=>'<button class="'+(id===mode?'on':'')+'" onclick="chooseInternal(&quot;'+id+'&quot;)">'+name+'</button>').join('');fields(controlSpecs[mode].map(([k,l,min,max])=>['int-'+k,l,internal[k],min,k==='controllerLive'?internal.controllers:max]),'internalcontrols');let actions={producer:'<button onclick="failResponse=true;note(\'Next append response will be lost\',\'Producer\',\'warn\');renderInternal()">Lose next response</button>',broker:'<button onclick="diskCount+=cacheCount;cacheCount=0;inc(\'flushes\',1);note(\'Manual disk flush\',\'Broker\',\'info\');renderInternal()">Flush cache</button>',storage:'<button onclick="retain();render()">Run retention</button><button onclick="compact()">Run compaction</button>',consumer:'<button onclick="commit();render()">Commit offsets</button><button onclick="restart();render()">Restart consumer</button><button onclick="seekOffsets()">Seek</button>',kraft:'<button onclick="internal.controllerLive=0;chooseInternal(\'kraft\');note(\'Controller quorum lost\',\'Controller\',\'error\');render()">Stop controllers</button><button onclick="internal.controllerLive=internal.controllers;note(\'Controller quorum restored\',\'Controller\');P.forEach(elect);chooseInternal(\'kraft\');render()">Restore quorum</button>',delivery:'<button onclick="idempotence=!idempotence;renderInternal()">Toggle idempotence</button><button onclick="failResponse=true;note(\'Next response lost\',\'Producer\',\'warn\');renderInternal()">Lose response</button>'};$('transaction-controls').hidden=mode!=='delivery';$('internalactions').innerHTML=actions[mode];refreshDials();renderInternal()}
+function chooseInternal(mode){labMode=mode;stageIndex=0;$('internav').innerHTML=navs.map(([id,name])=>'<button class="'+(id===mode?'on':'')+'" onclick="chooseInternal(&quot;'+id+'&quot;)">'+name+'</button>').join('');fields(controlSpecs[mode].map(([k,l,min,max])=>['int-'+k,l,internal[k],min,k==='controllerLive'?internal.controllers:max]),'internalcontrols');let actions={producer:'<button onclick="failResponse=true;note(\'Next append response will be lost\',\'Producer\',\'warn\');renderInternal()">Lose next response</button>',broker:'<button onclick="flushBrokerCache()">Flush cache</button>',storage:'<button onclick="retain();render()">Run retention</button><button onclick="compact()">Run compaction</button>',consumer:'<button onclick="commit();render()">Commit offsets</button><button onclick="restart();render()">Restart consumer</button><button onclick="seekOffsets()">Seek</button>',kraft:'<button onclick="stopControllers();render()">Stop controllers</button><button onclick="restoreControllerQuorum()">Restore quorum</button>',delivery:'<button onclick="idempotence=!idempotence;renderInternal()">Toggle idempotence</button><button onclick="failResponse=true;note(\'Next response lost\',\'Producer\',\'warn\');renderInternal()">Lose response</button>'};$('transaction-controls').hidden=mode!=='delivery';$('internalactions').innerHTML=actions[mode];refreshDials();renderInternal()}
 window.labReady=true;chooseInternal('producer');refreshDials();render();
