@@ -103,6 +103,17 @@ main>aside,main>article{min-width:0}
         </div>
       </form>
     </div>
+    <details class="scenario-checks">
+      <summary>Scenario checks</summary>
+      <form id="scenario-check-form">
+        <label for="scenario-check">Case
+          <select id="scenario-check" required></select>
+        </label>
+        <button type="submit">Run on a fresh cluster</button>
+      </form>
+      <p id="scenario-check-summary" role="status"></p>
+      <ol id="scenario-check-results"></ol>
+    </details>
     <div class="toposcroll" id="flow" tabindex="0" role="region" aria-label="Cluster diagram" aria-describedby="topology-help"></div>
     <div class="legend graph-legend">
       <span class="good"><i></i>Produce</span>
@@ -253,4 +264,5 @@ main>aside,main>article{min-width:0}
 <script src="record-trace.js"></script>
 <script src="core.js"></script>
 <script src="lab.js"></script>
+<script src="scenario-checks.js"></script>
 </html>

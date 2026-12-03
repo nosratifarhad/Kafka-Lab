@@ -630,7 +630,37 @@ function consumerGroupTable() {
 }
 function drawView(){let v=$('view');if(tab==='logs')v.innerHTML=P.map(p=>'<div class="partition"><strong>Topic '+p.topic+' / Partition '+p.id+'</strong> <small>LEO '+p.leo+' · HW '+p.hw+transactionMetric(p, ' · LSO ')+' · Start '+p.start+'</small><div class="blocks">'+Array.from({length:Math.min(24,p.leo-p.start)},(_,i)=>{let o=Math.max(p.start,p.leo-24)+i;return partitionLogBlock(p, o)}).join('')+'</div><small>Green: below group 0 commit · blue: below HW · amber: at or above HW</small></div>').join('');if(tab==='groups')v.innerHTML=consumerGroupTable();if(tab==='replicas')v.innerHTML='<table><tr><th>Partition</th><th>Leader</th><th>ISR</th><th>Replica LEO</th><th>HW</th></tr>'+P.map(p=>'<tr><td>T'+p.topic+'/P'+p.id+'</td><td>'+ (p.leader===null?'NONE':'B'+p.leader)+'</td><td>'+p.isr.join(', ')+'</td><td>'+p.replicas.map(b=>'B'+b+': '+p.offsets[b]).join(' / ')+'</td><td>'+p.hw+transactionMetric(p, ' · LSO ')+'</td></tr>').join('')+'</table>';if(tab==='protocol')v.innerHTML='<div class="hint"><h3>Protocol flow Kafka</h3><div dir="ltr" class="detail">Metadata request · Producer → Controller metadata via Broker<br>Produce request · Producer → Partition Leader<br>Replica Fetch · Follower → Leader<br>Produce response · Leader → Producer (acks)<br>FindCoordinator · Consumer → Broker<br>JoinGroup / SyncGroup · Consumer → Coordinator<br>Fetch · Consumer → Leader (up to HW)<br>OffsetCommit · Consumer → __consumer_offsets</div><h3>ACK versus offset commit</h3><p>ACK confirms a write; offset commit checkpoints consumer progress. Reduce replication speed to observe pending ACKs.</p></div>';if(tab==='internals')v.innerHTML='<div class="hint">'+lessons.map(([h,b])=>'<h3>'+h+'</h3><p>'+b+'</p>').join('')+'</div>'}
 const lessons=[['Log and offsets','Each partition is an ordered append-only log. Offsets are local to a partition. Consuming records does not delete them.'],['Leader, follower, ISR','Producers append to the leader. Followers fetch from the leader. ISR tracks replicas sufficiently caught up for safe election.'],['High watermark','Consumers normally read only records below the high watermark.'],['Consumer groups','Each partition has one owner per group. Position and committed offset differ; restart can replay records.'],['Acknowledgments','acks=all requires sufficient in-sync replicas. acks=0 does not wait for a response.'],['Retention','Kafka removes data independently of consumer progress; real retention uses segment age and size.'],['KRaft','Controllers replicate metadata and elect leaders. Losing controller quorum prevents metadata changes.'],['Model scope','Internal pipelines use simplified logical counters and demonstrate causal relationships, not physical Kafka timing.']];
-const scenarios=[['Lag growing',()=>{$('rate').value=30;$('consume').value=2}],['Catch up',()=>{$('rate').value=0;$('consume').value=50}],['Slow replication',()=>{$('replicate').value=1;$('rate').value=30}],['Leader failure',()=>{let p=P.find(p=>p.leader!==null);if(p)toggle(p.leader)}],['Replay after restart',()=>{$('auto').checked=false;restart()}],['ACK blocked by ISR',()=>{$('acks').value='all';$('minisr').value=s.rf;let b=B.find(b=>b.online);if(b)toggle(b.id)}],['Uncommitted replay',()=>{$('auto').checked=false;restart()}],['More consumers',()=>{$('consumers').value=read('consumers')+2;rebalance()}]];
+function failPartitionLeader() {
+  const partition = P.find(partition => partition.leader !== null);
+  if (partition) toggle(partition.leader);
+}
+
+const scenarios = [
+  ['Lag growing', () => { $('rate').value = 30; $('consume').value = 2; }],
+  ['Catch up', () => { $('rate').value = 0; $('consume').value = 50; }],
+  ['Slow replication', () => { $('replicate').value = 1; $('rate').value = 30; }],
+  ['Leader failure', failPartitionLeader],
+  ['Replay after restart', () => { $('auto').checked = false; restart(); }],
+  ['ACK blocked by ISR', () => {
+    $('acks').value = 'all';
+    $('minisr').value = s.rf;
+    const broker = B.find(broker => broker.online);
+    if (broker) toggle(broker.id);
+  }],
+  ['Uncommitted replay', () => { $('auto').checked = false; restart(); }],
+  ['More consumers', () => { $('consumers').value = read('consumers') + 2; rebalance(); }],
+  ['Leader failure without quorum', () => {
+    stopControllers();
+    failPartitionLeader();
+  }],
+  ['Lag awaiting commit', () => {
+    $('auto').checked = false;
+    $('producers').value = 1;
+    $('rate').value = 10;
+    $('consume').value = 35;
+  }],
+  ['Broker backpressure', () => startBrokerBackpressure()]
+];
 const experimentSelect = $('scenarios');
 scenarios.forEach(([label], index) => experimentSelect.add(new Option(label, index)));
 $('experiment-form').addEventListener('submit', event => {

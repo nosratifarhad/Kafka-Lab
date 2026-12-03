@@ -107,6 +107,43 @@ main > .topology-card {
   margin-top: 12px;
 }
 
+.scenario-checks {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #344964;
+  border-radius: 10px;
+}
+
+.scenario-checks summary {
+  cursor: pointer;
+}
+
+.scenario-checks form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.scenario-checks label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scenario-checks select {
+  max-width: 100%;
+}
+
+#scenario-check-summary:not(:empty) {
+  margin: 12px 0 0;
+}
+
+#scenario-check-results:not(:empty) {
+  margin-bottom: 0;
+}
+
 .topology-card .detail {
   background: #142338;
   border-color: var(--border);

@@ -19,13 +19,38 @@ The lab uses plain HTML, CSS, and JavaScript and runs directly from the file. To
 python3 -m http.server 8080
 ```
 
-## Three experiments to try
+## Experiments to try
 
 | Experiment | What to do | What to watch |
 | --- | --- | --- |
 | Grow lag, then catch up | Apply **Lag growing**, select **Run**, and let the simulation advance through a few commit intervals. Then apply **Catch up**. | **Consumer lag** rises when producers outpace consumers. It falls as consumers drain the backlog and commit their progress. |
 | Follow a leader election | Start with the default cluster. Apply **Leader failure** and open **Kafka data → Replication / ISR**. | A broker goes offline. Partitions it led elect an available in-sync replica when controller quorum is present. Search **Event journal** for `Leader elected`. |
 | Put pressure on acknowledgments | With the default cluster configuration, select **Recover all** and set **Produce / producer / sec** to 30. Apply **ACK blocked by ISR** and advance the simulation. | With `acks=all`, a write can be rejected when the in-sync replica count falls below `min.insync.replicas`. Compare **Rejected**, the journal, and the replica state. |
+| Lose a leader without controller quorum | From a fresh page, apply **Leader failure without quorum**. Inspect **Kafka data → Replication / ISR**, then select **Restore quorum** in **Internal systems lab → KRaft**. | Affected partitions show **NONE** until quorum is restored. With a live ISR replica, they elect a leader while the stopped broker is still offline. |
+| Consume without committing | From a fresh page, apply **Lag awaiting commit** and advance at least five seconds. Select **Commit** in **Settings → Traffic settings**. | Consumer positions advance while committed offsets stay put. The **Awaiting commit** portion of **Consumer lag** grows and clears on a manual commit. |
+| Build and drain a broker queue | From a fresh page, apply **Broker backpressure** and step several times. Then set **Produce / producer / sec** to zero and keep stepping. | **Internal systems lab → Broker → Request queue** grows as 50 records arrive per tick and the I/O handler processes up to 10. The queue drains after production stops. |
+
+## Run scenario checks
+
+1. Open **Live topology → Scenario checks** and choose a case. The menu groups the checks by Kafka feature and labels normal, edge, and combined cases.
+2. Select **Run on a fresh cluster**. This replaces the current simulation state with the case's initial settings, runs its steps, and reports each pass or failure with its simulated time.
+3. Use the selected data and internals views, **Consumer lag**, and **Event journal** to inspect the resulting state. Select **Step +1s** to continue from there, or rerun the case to start again.
+
+The 56 cases cover routing, queue capacity, ACK and retry behavior, replication and quorum, consumer groups, offsets, lag, transaction isolation, retention, and compaction.
+
+### Combined regression checks
+
+Select **Combined regressions** in the case menu to test interactions across the simulation.
+
+| Case | Expected result |
+| --- | --- |
+| **ISR drops between append and ACK** | The producer's ACK fails, and the appended record remains in the log. |
+| **Recover a leader by restoring quorum** | Restoring controller quorum elects an in-sync replica while the old leader remains offline. |
+| **Rebalance one group during another group’s reads** | The other group continues reading. The new owner in the rebalancing group starts from the committed offset. |
+| **Transactional commit waits for the slow partition** | The commit stays pending until the writes on both partitions reach their high watermarks. |
+| **Restart after retention overtakes the checkpoint** | The next fetch resets to the earliest retained offset. Committing clears the expired part of lag. |
+| **Aborted tombstone preserves the previous value** | Compaction preserves the previous value, which remains visible to read-committed consumers. |
+| **Replication backlog moves through consumption and commit** | Lag moves from replication to ready to read to awaiting commit, then clears. |
 
 ## Follow a record
 
@@ -49,6 +74,18 @@ The lab publishes a commit or abort decision when all participating writes reach
 3. Check **Kafka data → Consumer groups** for owners, positions, and committed offsets. A partition that moves to a new owner resumes from its committed offset, so it can replay uncommitted work. Select **Resume consumer** to bring the member back.
 
 The lab uses round-robin assignment across the online members in each group.
+
+Under **Scenario checks → Consumer groups and offsets**, run the membership cases to verify group generations, partition ownership, and progress.
+
+| Case | Expected result |
+| --- | --- |
+| **New member takes a partition** | The next generation assigns a partition to the new member. |
+| **More consumers than partitions** | Extra members remain online without an assignment. |
+| **Empty group, then member returns** | Reads stop when the last member leaves and resume when it returns. |
+| **Zero-delay rebalance** | Ownership changes without advancing the simulation clock. |
+| **Membership changes during rebalance** | A new membership change restarts the delay. The next generation assigns partitions to the members online when it completes. |
+
+Use **Combined regressions → Rebalance one group during another group’s reads** to check group isolation and replay from the committed offset together.
 
 ## Compare retention and compaction
 
@@ -113,3 +150,4 @@ Kafka Visual Lab uses a simplified, discrete model of Kafka behavior. Counters a
 | [`transactions.js`](transactions.js) | Transaction lifecycle, last stable offsets, and consumer isolation |
 | [`consumer-groups.js`](consumer-groups.js) | Group membership, rebalance timing, and partition ownership |
 | [`log-storage.js`](log-storage.js) | Keyed record storage, compaction gaps, and retention |
+| [`scenario-checks.js`](scenario-checks.js) | Repeatable scenario setup, simulation steps, and pass/fail results |

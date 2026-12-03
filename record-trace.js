@@ -126,6 +126,7 @@ const recordTrace = (() => {
     }
     render();
     renderSelection();
+    return trace;
   }
 
   function acknowledge(trace, accepted, message) {
@@ -210,5 +211,5 @@ const recordTrace = (() => {
     $('journal-search').focus({preventScroll: true});
   });
 
-  return {reset, replicaAck, consume, transactionOutcome, compacted, prune};
+  return {send, reset, replicaAck, consume, transactionOutcome, compacted, prune};
 })();
